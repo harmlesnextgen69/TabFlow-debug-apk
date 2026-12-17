@@ -1,0 +1,66 @@
+
+name: Build AI Studio APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract project ZIP
+        run: |
+          mkdir source
+          ZIP=$(find . -maxdepth 1 -iname "*.zip" | head -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "No ZIP file found"
+            exit 1
+          fi
+          unzip -q "$ZIP" -d source
+          PROJECT_DIR=$(dirname "$(find source -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
+          if [ "$PROJECT_DIR" = "source" ] || [ -z "$PROJECT_DIR" ]; then
+            echo "Gradle project not found"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "project_dir=$PROJECT_DIR" >> $GITHUB_OUTPUT
+        id: detect
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Detect Gradle version
+        id: gradle
+        run: |
+          PROP="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
+          VERSION=$(sed -n 's/.*gradle-\([0-9][0-9.]*\)-.*/\1/p' "$PROP" | head -n 1)
+          echo "version=${VERSION:-8.9}" >> $GITHUB_OUTPUT
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: ${{ steps.gradle.outputs.version }}
+
+      - name: Build APK
+        working-directory: ${{ steps.detect.outputs.project_dir }}
+        run: |
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Studio-APK
+          path: ${{ steps.detect.outputs.project_dir }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
